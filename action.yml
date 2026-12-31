@@ -34,7 +34,9 @@ runs:
         #
         # Outcome classification (the run output always states which branch was taken):
         #   enqueued - the mutation succeeded
-        #   skipped  - benign race: already queued, already merged, or no longer open
+        #   skipped  - draft PR, or benign race: already queued, already merged, or
+        #              no longer open. A draft is not stranded: ready_for_review
+        #              re-runs Claude Code Review, whose completion fires this again
         #   retried  - transient gate (required status failing/pending, or approval
         #              missing); retried with bounded in-run backoff, then failed red
         #   failed   - no merge queue configured, or any other error
@@ -60,16 +62,22 @@ runs:
         owner="${REPO%%/*}"
         name="${REPO##*/}"
 
-        node_id=$(gh api graphql \
-          -f query='query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){id}}}' \
+        read -r node_id is_draft < <(gh api graphql \
+          -f query='query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){id isDraft}}}' \
           -F owner="${owner}" -F name="${name}" -F pr="${PR}" \
-          --jq '.data.repository.pullRequest.id')
+          --jq '.data.repository.pullRequest | "\(.id) \(.isDraft)"')
 
-        if [ -z "${node_id}" ]; then
+        if [ -z "${node_id}" ] || [ "${node_id}" = "null" ]; then
           echo "::error::RESULT: failed - could not resolve a pull request node id for ${REPO}#${PR}"
           exit 1
         fi
         echo "PR node ID: ${node_id}"
+
+        # A draft can never enter the queue, and retrying cannot change that.
+        if [ "${is_draft}" = "true" ]; then
+          echo "RESULT: skipped - ${REPO}#${PR} is a draft; marking it ready re-fires this"
+          exit 0
+        fi
 
         mutation='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{id position}}}'
 
@@ -100,10 +108,19 @@ runs:
           fi
 
           # Benign races: another run, a human, or the queue itself already handled it.
+          # GitHub's wording is "Pull request is already in the queue".
           if matches "${lower}" \
-            "already queued" "already in the merge queue" "already enqueued" \
-            "already been merged" "already merged" "not open" "is closed"; then
+            "already queued" "already in the queue" "already in the merge queue" \
+            "already enqueued" "already been merged" "already merged" "not open" \
+            "is closed"; then
             echo "RESULT: skipped - ${REPO}#${PR} is already queued, merged, or closed"
+            exit 0
+          fi
+
+          # Converted to draft after the lookup above. Checked before the transient
+          # gate because GitHub appends the approval text to the draft message.
+          if matches "${lower}" "is in draft"; then
+            echo "RESULT: skipped - ${REPO}#${PR} is a draft; marking it ready re-fires this"
             exit 0
           fi
 
