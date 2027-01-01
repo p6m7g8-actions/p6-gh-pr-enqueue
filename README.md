@@ -1,6 +1,6 @@
-# p6m7g8-actions/p6-gh-pr-auto-enqueue
+# p6m7g8-actions/p6-gh-pr-enqueue
 
-- [p6m7g8-actions/p6-gh-pr-auto-enqueue](#p6m7g8-actionsp6-gh-pr-auto-enqueue)
+- [p6m7g8-actions/p6-gh-pr-enqueue](#p6m7g8-actionsp6-gh-pr-enqueue)
   - [Usage](#usage)
   - [Outcomes](#outcomes)
 
