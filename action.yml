@@ -39,6 +39,7 @@ runs:
         #              re-runs Claude Code Review, whose completion fires this again
         #   retried  - transient gate (required status failing/pending, or approval
         #              missing); retried with bounded in-run backoff, then failed red
+        #   skipped  - also: merge queues unavailable (user owned repo), a human merges
         #   failed   - no merge queue configured, or any other error
         #
         # Benign outcomes are deliberately narrow. Auto-enqueue fires once per Build
@@ -95,6 +96,14 @@ runs:
 
           echo "${out}"
           lower=$(printf '%s' "${out}" | tr '[:upper:]' '[:lower:]')
+
+          # User owned repos never have merge queues (GitHub offers them on org owned
+          # repos only). Nothing to retry; a human merges. Not a failure.
+          if matches "${lower}" "merge queues are not enabled"; then
+            echo "::notice::merge queue not available on ${REPO} (user owned repos have none); a human merges this PR"
+            echo "RESULT: skipped - ${REPO} has no merge queue available"
+            exit 0
+          fi
 
           # No merge queue rule on this repository/base branch. Several repos in the
           # fleet genuinely have no queue; say so plainly instead of dumping GraphQL.
